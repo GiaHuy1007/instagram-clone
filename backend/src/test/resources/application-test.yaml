@@ -10,8 +10,11 @@ spring:
       - org.springframework.boot.data.mongodb.autoconfigure.DataMongoRepositoriesAutoConfiguration
       - org.springframework.boot.data.redis.autoconfigure.DataRedisReactiveAutoConfiguration
       - org.springframework.boot.data.redis.autoconfigure.DataRedisRepositoriesAutoConfiguration
-  rabbitmq:
-    dynamic: false
+  kafka:
+    admin:
+      auto-create: false
+    listener:
+      auto-startup: false
 
 app:
   auditing:
@@ -21,4 +24,7 @@ app:
       enabled: false
   bootstrap:
     admin:
+      enabled: false
+  outbox:
+    relay:
       enabled: false

@@ -1,32 +1,32 @@
 services:
   postgres:
     image: postgres:18-alpine
-    container_name: fashion-postgres
+    container_name: instagram-postgres
     restart: unless-stopped
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_DB: fashion_shop
-      POSTGRES_USER: fashion
-      POSTGRES_PASSWORD: fashion123
+      POSTGRES_DB: instagram_clone
+      POSTGRES_USER: instagram
+      POSTGRES_PASSWORD: instagram123
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fashion -d fashion_shop"]
+      test: ["CMD-SHELL", "pg_isready -U instagram -d instagram_clone"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   mongodb:
     image: mongo:8.0
-    container_name: fashion-mongodb
+    container_name: instagram-mongodb
     restart: unless-stopped
     ports:
       - "27017:27017"
     environment:
-      MONGO_INITDB_ROOT_USERNAME: fashion
-      MONGO_INITDB_ROOT_PASSWORD: fashion123
-      MONGO_INITDB_DATABASE: fashion_shop
+      MONGO_INITDB_ROOT_USERNAME: instagram
+      MONGO_INITDB_ROOT_PASSWORD: instagram123
+      MONGO_INITDB_DATABASE: instagram_clone
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -37,7 +37,7 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    container_name: fashion-redis
+    container_name: instagram-redis
     restart: unless-stopped
     ports:
       - "6379:6379"
@@ -50,26 +50,93 @@ services:
       timeout: 5s
       retries: 5
 
-  rabbitmq:
-    image: rabbitmq:4.0-management-alpine
-    container_name: fashion-rabbitmq
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: instagram-kafka
     restart: unless-stopped
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "9092:9092"
     environment:
-      RABBITMQ_DEFAULT_USER: fashion
-      RABBITMQ_DEFAULT_PASS: fashion123
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+      KAFKA_LISTENERS: PLAINTEXT://:29092,PLAINTEXT_HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 15s
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: instagram-minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-instagram}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-instagram123}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: instagram-minio-init
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-instagram}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-instagram123}
+      MINIO_BUCKET: ${MINIO_BUCKET:-instagram-media}
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" &&
+      mc mb --ignore-existing \"local/$$MINIO_BUCKET\" &&
+      mc anonymous set none \"local/$$MINIO_BUCKET\"
+      "
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: instagram-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   postgres_data:
   mongo_data:
   redis_data:
-  rabbitmq_data:
+  kafka_data:
+  minio_data:

@@ -1,22 +1,35 @@
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  request:
+    header:
+      forwarded:
+        strategy: ${FORWARDED_HEADERS_STRATEGY:web-server}
+  tomcat:
+    remoteip:
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+      protocol-header-https-value: https
+      host-header: X-Forwarded-Host
+      port-header: X-Forwarded-Port
+      internal-proxies: ${TRUSTED_INTERNAL_PROXIES:127.0.0.0/8,::1/128}
+      trusted-proxies: ${TRUSTED_PROXIES:}
   error:
     include-stacktrace: never
 
 spring:
   application:
-    name: fashion-shop-backend
+    name: instagram-clone-backend
 
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:fashion_shop}
-    username: ${POSTGRES_USER:fashion}
-    password: ${POSTGRES_PASSWORD:fashion123}
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:instagram_clone}
+    username: ${POSTGRES_USER:instagram}
+    password: ${POSTGRES_PASSWORD:instagram123}
     hikari:
-      pool-name: fashion-hikari
+      pool-name: instagram-hikari
       maximum-pool-size: 10
       minimum-idle: 2
       connection-timeout: 30000
@@ -38,7 +51,7 @@ spring:
     locations: classpath:db/migration
 
   mongodb:
-    uri: ${MONGODB_URI:mongodb://fashion:fashion123@localhost:27017/fashion_shop?authSource=admin}
+    uri: ${MONGODB_URI:mongodb://instagram:instagram123@localhost:27017/instagram_clone?authSource=admin}
 
   data:
     mongodb:
@@ -48,19 +61,31 @@ spring:
       port: ${REDIS_PORT:6379}
       timeout: 3s
 
-  rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:fashion}
-    password: ${RABBITMQ_PASSWORD:fashion123}
-    publisher-confirm-type: correlated
-    publisher-returns: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    admin:
+      fail-fast: false
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP_ID:${spring.application.name}}
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+        spring.json.trusted.packages: cntt.dev.backend,cntt.dev.backend.*
     listener:
-      simple:
-        retry:
-          enabled: true
-          max-attempts: 3
-          initial-interval: 2s
+      ack-mode: record
+      concurrency: ${KAFKA_LISTENER_CONCURRENCY:1}
+      missing-topics-fatal: false
 
 management:
   endpoints:
@@ -79,7 +104,7 @@ management:
 info:
   app:
     name: ${spring.application.name}
-    description: Fashion Shop Modular Monolith Backend
+    description: Instagram Clone Modular Monolith Backend
 
 logging:
   level:
@@ -90,23 +115,36 @@ logging:
     org.flywaydb: INFO
     org.springframework.security: INFO
   file:
-    name: logs/fashion-shop.log
+    name: logs/instagram-clone.log
   logback:
     rollingpolicy:
       max-file-size: 10MB
       max-history: 7
 
 app:
+  crypto:
+    secret-key: ${APP_CRYPTO_SECRET_KEY:aW5zdGFncmFtLWRldi1hZXMyNTYtc2VjcmV0LWtleSE=}
   jwt:
-    secret: ${JWT_SECRET:ZmFzaGlvbi1zaG9wLWRldi1qd3Qtc2VjcmV0LWtleS1jaGFuZ2UtaW4tcHJvZHVjdGlvbi0yMDI2}
-    access-token-expiration: 15m
-    refresh-token-expiration: 7d
-    issuer: fashion-shop
+    issuer: ${JWT_ISSUER:instagram-clone}
+    access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:15m}
+    refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:7d}
+    active-key-id: ${JWT_ACTIVE_KEY_ID:v1}
+    keys:
+      v1: ${JWT_SECRET_V1:${JWT_SECRET:aW5zdGFncmFtLWNsb25lLWRldi1qd3Qtc2VjcmV0LWtleS1jaGFuZ2UtaW4tcHJvZHVjdGlvbi0yMDI2}}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+    allowed-methods: ${CORS_ALLOWED_METHODS:GET,POST,PUT,PATCH,DELETE,OPTIONS}
+    allowed-headers: ${CORS_ALLOWED_HEADERS:Authorization,Content-Type,X-Request-Id,Idempotency-Key}
+    exposed-headers: ${CORS_EXPOSED_HEADERS:X-Trace-Id,Retry-After}
+    allow-credentials: ${CORS_ALLOW_CREDENTIALS:true}
+    max-age: ${CORS_MAX_AGE:1h}
   bootstrap:
     admin:
       enabled: ${ADMIN_BOOTSTRAP_ENABLED:true}
-      email: ${ADMIN_EMAIL:admin@fashionshop.local}
+      email: ${ADMIN_EMAIL:admin@instagramclone.local}
       password: ${ADMIN_PASSWORD:Admin@123456}
-      full-name: ${ADMIN_FULL_NAME:Shop Owner}
+      full-name: ${ADMIN_FULL_NAME:System Admin}
+  kafka:
+    retry:
+      max-attempts: 3
+      interval: 2s
